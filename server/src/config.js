@@ -28,7 +28,7 @@ export const config = {
     // On when a key is set (cloud), or when explicitly enabled (e.g. local Ollama).
     enabled: Boolean(apiKey) || process.env.LLM_ENABLED === 'true',
     baseUrl: (process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
-    model: process.env.LLM_MODEL || 'llama-3.3-70b-versatile',
+    model: process.env.LLM_MODEL || 'llama-3.1-8b-instant',
     apiKey,
     provider: process.env.LLM_PROVIDER || (process.env.LLM_BASE_URL?.includes('localhost') ? 'ollama' : 'groq'),
   },

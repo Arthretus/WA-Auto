@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-  getStatus, getQr, getGroups, setTargetGroup, logout, reprocessAll, getDebug, llmInfo,
+  getStatus, getQr, getGroups, setTargetGroup, logout, reprocessAll, getDebug, llmInfo, getProcessingStats,
 } from './whatsapp.js';
 import {
   getDrives, getDrive, updateDrive, counts, setApplied,
@@ -21,7 +21,7 @@ router.get('/qr', (req, res) => {
 });
 
 router.get('/debug', (req, res) => {
-  res.json(getDebug());
+  res.json({ ...getDebug(), processing: getProcessingStats() });
 });
 
 router.get('/groups', async (req, res) => {

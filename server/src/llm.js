@@ -56,14 +56,21 @@ async function callChat(messages, { retries = 3 } = {}) {
           response_format: { type: 'json_object' },
           messages,
         }),
+        // Hard timeout so one stalled request can never freeze the serial queue.
+        signal: AbortSignal.timeout(25000),
       });
     } catch (e) {
+      const reason = e.name === 'TimeoutError' ? 'request timed out' : e.message;
       if (attempt < retries) { await sleep(1000 * (attempt + 1)); continue; }
-      throw new Error(`network error: ${e.message}`);
+      throw new Error(`network error: ${reason}`);
     }
 
     if (res.status === 429 && attempt < retries) {
-      const wait = Number(res.headers.get('retry-after')) * 1000 || 2000 * (attempt + 1);
+      // Cap the wait — never sleep off a huge retry-after and freeze the queue.
+      // If the limit is truly exhausted, we exhaust retries and throw, so the
+      // caller falls back to the rule-based parser and keeps moving.
+      const ra = Number(res.headers.get('retry-after'));
+      const wait = Math.min(ra ? ra * 1000 : 2000 * (attempt + 1), 8000);
       await sleep(wait);
       continue;
     }

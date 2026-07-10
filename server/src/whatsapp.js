@@ -120,10 +120,20 @@ async function handleMessage(msg) {
 
 // Serialize all extraction so LLM calls never burst past the provider's rate
 // limit — live messages and backfill share one queue.
+const pstats = { queued: 0, done: 0, gated: 0, llmCalls: 0, llmErrors: 0, drives: 0, lastError: null, inFlight: false };
 let queue = Promise.resolve();
 function enqueue(fn) {
-  queue = queue.then(fn).catch((e) => console.error('[wa] process error:', e.message));
+  pstats_queue();
+  queue = queue.then(async () => {
+    pstats.inFlight = true;
+    try { await fn(); } finally { pstats.done += 1; pstats.inFlight = false; }
+  }).catch((e) => { pstats.lastError = e.message; console.error('[wa] process error:', e.message); });
   return queue;
+}
+function pstats_queue() { pstats.queued += 1; }
+
+export function getProcessingStats() {
+  return { ...pstats };
 }
 
 // Classify + extract a single message. LLM decides is_drive when enabled;
@@ -136,10 +146,14 @@ async function processMessage(m) {
   // Real drive posts hit many keywords; this filters out obvious chatter.
   let parsed = null;
   if (looksLikeDrive(m.body)) {
+    pstats.gated += 1;
     if (isLLMEnabled()) {
       try {
+        pstats.llmCalls += 1;
         parsed = await classifyAndExtract(m.body);
       } catch (e) {
+        pstats.llmErrors += 1;
+        pstats.lastError = e.message;
         console.error('[llm] falling back to rules:', e.message);
         parsed = parseDrive(m.body);
       }
@@ -149,6 +163,7 @@ async function processMessage(m) {
   }
 
   if (parsed) {
+    pstats.drives += 1;
     insertDrive({ messageId: m.id, author: m.author, postedAt: m.timestamp, ...parsed });
     console.log(`[wa] drive: ${parsed.company || '(unknown company)'}`);
   }
