@@ -27,5 +27,6 @@ export const api = {
   },
   drive: (id) => req(`/drives/${id}`),
   updateDrive: (id, fields) => req(`/drives/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
+  setApplied: (id, applied) => req(`/drives/${id}/applied`, { method: 'POST', body: JSON.stringify({ applied }) }),
   dismissDrive: (id) => req(`/drives/${id}/dismiss`, { method: 'POST' }),
 };

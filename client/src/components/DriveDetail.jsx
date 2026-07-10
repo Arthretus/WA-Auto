@@ -15,7 +15,7 @@ const EDITABLE = [
   ['apply_link', 'Apply link'],
 ];
 
-export default function DriveDetail({ drive, onClose, onDismiss, onSave }) {
+export default function DriveDetail({ drive, onClose, onDismiss, onSave, onToggleApplied }) {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(() => Object.fromEntries(EDITABLE.map(([k]) => [k, drive[k] || ''])));
   const [saving, setSaving] = useState(false);
@@ -72,6 +72,12 @@ export default function DriveDetail({ drive, onClose, onDismiss, onSave }) {
             </details>
 
             <div className="modal-actions">
+              <button
+                className={drive.applied ? 'ghost applied-on' : 'primary'}
+                onClick={() => onToggleApplied?.(drive, !drive.applied)}
+              >
+                {drive.applied ? '✓ Applied — unmark' : 'Mark as applied'}
+              </button>
               <button className="ghost" onClick={() => setEditing(true)}>✎ Correct details</button>
               <button className="ghost danger" onClick={() => onDismiss(drive.id)}>Dismiss</button>
             </div>

@@ -10,16 +10,32 @@ export function deadlineMeta(drive) {
   return { text: drive.deadline, rel, tone };
 }
 
-export default function DriveCard({ drive, onOpen }) {
+export default function DriveCard({ drive, onOpen, onToggleApplied }) {
   const dl = deadlineMeta(drive);
+  const applied = !!drive.applied;
+
+  const toggle = (e) => {
+    e.stopPropagation(); // don't open the modal when ticking
+    onToggleApplied?.(drive, !applied);
+  };
+
   return (
-    <button className="card" onClick={onOpen}>
+    <div className={`card ${applied ? 'applied' : ''}`} onClick={onOpen} role="button" tabIndex={0}>
       <div className="card-top">
         <div className="avatar">{(drive.company || '?').charAt(0).toUpperCase()}</div>
         <div className="card-title">
           <h3>{drive.company || 'Unknown company'}</h3>
           {drive.role && <p className="role">{drive.role}</p>}
         </div>
+        <span
+          className={`applied-tick ${applied ? 'on' : ''}`}
+          onClick={toggle}
+          role="checkbox"
+          aria-checked={applied}
+          title={applied ? 'Applied — click to unmark' : 'Mark as applied'}
+        >
+          {applied ? '✓ Applied' : '＋ Applied'}
+        </span>
         {drive.work_mode && <span className={`mode mode-${drive.work_mode.toLowerCase()}`}>{drive.work_mode}</span>}
       </div>
 
@@ -41,7 +57,7 @@ export default function DriveCard({ drive, onOpen }) {
         )}
         {drive.apply_link && <span className="has-link">🔗 link</span>}
       </div>
-    </button>
+    </div>
   );
 }
 

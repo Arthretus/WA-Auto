@@ -50,12 +50,19 @@ db.exec(`
   );
 `);
 
-// Lightweight migration: track which messages have already been run through
-// the parser/LLM so re-connecting doesn't re-classify (and re-bill) everything.
+// Lightweight migrations for columns added after the initial schema.
 {
-  const cols = db.prepare(`PRAGMA table_info(messages)`).all().map((c) => c.name);
-  if (!cols.includes('processed')) {
+  const msgCols = db.prepare(`PRAGMA table_info(messages)`).all().map((c) => c.name);
+  if (!msgCols.includes('processed')) {
+    // Track which messages have already been run through the parser/LLM so
+    // reconnecting doesn't re-classify (and re-bill) everything.
     db.exec(`ALTER TABLE messages ADD COLUMN processed INTEGER DEFAULT 0`);
+  }
+
+  const driveCols = db.prepare(`PRAGMA table_info(drives)`).all().map((c) => c.name);
+  if (!driveCols.includes('applied')) {
+    // Whether the user has marked this drive as applied.
+    db.exec(`ALTER TABLE drives ADD COLUMN applied INTEGER DEFAULT 0`);
   }
 }
 
@@ -176,13 +183,23 @@ export function driveExistsForMessage(messageId) {
   return !!db.prepare(`SELECT 1 FROM drives WHERE message_id = ?`).get(messageId);
 }
 
+// Mark a drive applied/unapplied. Kept separate from updateDrive so it does NOT
+// set the "edited" flag — marking applied shouldn't shield the parsed fields
+// from a future re-scan.
+export function setApplied(id, applied) {
+  db.prepare(`UPDATE drives SET applied = ?, updated_at = ? WHERE id = ?`)
+    .run(applied ? 1 : 0, Date.now(), id);
+  return getDrive(id);
+}
+
 export function counts() {
   const total = db.prepare(`SELECT COUNT(*) c FROM drives WHERE dismissed = 0`).get().c;
   const messages = db.prepare(`SELECT COUNT(*) c FROM messages`).get().c;
   const upcoming = db.prepare(
     `SELECT COUNT(*) c FROM drives WHERE dismissed = 0 AND deadline_ts IS NOT NULL AND deadline_ts >= ?`
   ).get(Date.now()).c;
-  return { drives: total, messages, upcoming };
+  const applied = db.prepare(`SELECT COUNT(*) c FROM drives WHERE dismissed = 0 AND applied = 1`).get().c;
+  return { drives: total, messages, upcoming, applied };
 }
 
 // ---- config ------------------------------------------------------------

@@ -3,7 +3,7 @@ import {
   getStatus, getQr, getGroups, setTargetGroup, logout, reprocessAll, getDebug, llmInfo,
 } from './whatsapp.js';
 import {
-  getDrives, getDrive, updateDrive, counts,
+  getDrives, getDrive, updateDrive, counts, setApplied,
 } from './db.js';
 
 const router = Router();
@@ -71,6 +71,12 @@ router.patch('/drives/:id', (req, res) => {
   const drive = getDrive(Number(req.params.id));
   if (!drive) return res.status(404).json({ error: 'Not found' });
   res.json(updateDrive(Number(req.params.id), req.body || {}));
+});
+
+router.post('/drives/:id/applied', (req, res) => {
+  const drive = getDrive(Number(req.params.id));
+  if (!drive) return res.status(404).json({ error: 'Not found' });
+  res.json(setApplied(Number(req.params.id), !!req.body?.applied));
 });
 
 router.post('/drives/:id/dismiss', (req, res) => {
