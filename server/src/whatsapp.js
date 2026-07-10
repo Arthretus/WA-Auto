@@ -167,20 +167,40 @@ async function backfill() {
   }
 }
 
+// A chat is a group if WhatsApp flags it, or its id lives on the group server
+// (@g.us) — the latter also covers Community announcement/sub-groups, which
+// don't always set isGroup on freshly linked devices.
+function isGroupChat(c) {
+  return (
+    c?.isGroup === true ||
+    c?.id?.server === 'g.us' ||
+    (typeof c?.id?._serialized === 'string' && c.id._serialized.endsWith('@g.us')) ||
+    !!c?.groupMetadata
+  );
+}
+
+let lastChatDebug = { total: 0, groups: 0, at: 0, error: null };
+
 async function refreshGroups() {
   try {
     const chats = await client.getChats();
-    groupsCache = chats
-      .filter((c) => c.isGroup)
-      .map((c) => ({
-        id: c.id._serialized,
-        name: c.name,
-        participants: c.participants?.length ?? null,
-        unread: c.unreadCount ?? 0,
-      }));
+    const groups = chats.filter(isGroupChat);
+    groupsCache = groups.map((c) => ({
+      id: c.id._serialized,
+      name: c.name || c.formattedTitle || '(unnamed group)',
+      participants: c.groupMetadata?.participants?.length ?? c.participants?.length ?? null,
+      unread: c.unreadCount ?? 0,
+    }));
+    lastChatDebug = { total: chats.length, groups: groups.length, at: Date.now(), error: null };
+    console.log(`[wa] refreshGroups: ${chats.length} chats, ${groups.length} groups`);
   } catch (e) {
+    lastChatDebug = { ...lastChatDebug, at: Date.now(), error: e.message };
     console.error('[wa] refreshGroups failed:', e.message);
   }
+}
+
+export function getDebug() {
+  return { state, ...lastChatDebug, cached: groupsCache.length };
 }
 
 // ---- public API used by routes ----------------------------------------

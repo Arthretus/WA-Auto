@@ -15,6 +15,7 @@ export default function ConnectionPanel({ status, onChange }) {
   const [groups, setGroups] = useState([]);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(true);
+  const [query, setQuery] = useState('');
 
   const state = status?.state;
   const connected = status?.connected;
@@ -37,18 +38,21 @@ export default function ConnectionPanel({ status, onChange }) {
     }
   }, [connected]);
 
-  const pick = async (e) => {
-    const id = e.target.value;
-    if (!id) return;
-    const g = groups.find((x) => x.id === id);
+  const selectGroup = async (g) => {
     setBusy(true);
     try {
-      await api.setGroup(id, g?.name);
+      await api.setGroup(g.id, g.name);
       onChange?.();
     } finally {
       setBusy(false);
     }
   };
+
+  // Filter by name, then sort biggest-first (announcement/community groups
+  // tend to have the most members, so they surface at the top).
+  const filtered = groups
+    .filter((g) => g.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => (b.participants ?? 0) - (a.participants ?? 0));
 
   const doLogout = async () => {
     setBusy(true);
@@ -108,21 +112,53 @@ export default function ConnectionPanel({ status, onChange }) {
 
           {connected && (
             <div className="group-picker">
-              <label>Placement group</label>
-              <select value={status?.targetGroupId || ''} onChange={pick} disabled={busy}>
-                <option value="">— all groups (choose one to narrow) —</option>
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name} {g.participants ? `(${g.participants})` : ''}
-                  </option>
-                ))}
-              </select>
-              <button className="ghost danger" onClick={doLogout} disabled={busy}>
-                Log out
-              </button>
+              <div className="gp-head">
+                <label>
+                  Placement group
+                  <span className="muted">&nbsp;· {groups.length} groups found</span>
+                </label>
+                <button className="ghost danger" onClick={doLogout} disabled={busy}>
+                  Log out
+                </button>
+              </div>
+
+              <input
+                className="gp-search"
+                type="text"
+                placeholder="Type to filter — e.g. “placement”, “2027”…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                autoFocus
+              />
+
+              <div className="gp-list">
+                {filtered.length === 0 ? (
+                  <p className="muted gp-empty">No groups match “{query}”.</p>
+                ) : (
+                  filtered.map((g) => {
+                    const active = g.id === status?.targetGroupId;
+                    return (
+                      <button
+                        key={g.id}
+                        className={`gp-item ${active ? 'active' : ''}`}
+                        onClick={() => selectGroup(g)}
+                        disabled={busy}
+                      >
+                        <span className="gp-name">{g.name}</span>
+                        <span className="gp-meta">
+                          {g.participants != null && <span className="gp-count">👥 {g.participants}</span>}
+                          {active && <span className="gp-check">✓ selected</span>}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
               <p className="muted hint">
-                Pick your placement group so only its messages are scanned. Changing it
-                re-reads recent history automatically.
+                Pick your placement / announcement group so only its messages are scanned.
+                Groups are sorted by size — announcement groups are usually the largest.
+                Changing your choice re-reads recent history automatically.
               </p>
             </div>
           )}

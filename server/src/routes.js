@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-  getStatus, getQr, getGroups, setTargetGroup, logout, reprocessAll,
+  getStatus, getQr, getGroups, setTargetGroup, logout, reprocessAll, getDebug,
 } from './whatsapp.js';
 import {
   getDrives, getDrive, updateDrive, counts,
@@ -18,6 +18,10 @@ router.get('/qr', (req, res) => {
   const qr = getQr();
   if (!qr) return res.status(404).json({ error: 'No QR available', state: getStatus().state });
   res.json({ qr });
+});
+
+router.get('/debug', (req, res) => {
+  res.json(getDebug());
 });
 
 router.get('/groups', async (req, res) => {
