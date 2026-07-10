@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import pkg from 'whatsapp-web.js';
 import QRCode from 'qrcode';
 import { config } from './config.js';
-import { parseDrive } from './parser.js';
+import { parseDrive, looksLikeDrive } from './parser.js';
+import { classifyAndExtract, isLLMEnabled, llmInfo } from './llm.js';
 import {
   upsertMessage, insertDrive, driveExistsForMessage,
   getConfig, setConfig, getAllMessages, deleteDriveByMessage,
+  isProcessed, markProcessed, resetProcessed,
 } from './db.js';
 
 const { Client, LocalAuth } = pkg;
@@ -108,25 +110,50 @@ async function handleMessage(msg) {
     body,
   });
 
-  ingest({
+  enqueue(() => processMessage({
     id: msg.id?._serialized || String(msg.id),
     body,
     author: msg.author || msg.from,
     timestamp: (msg.timestamp || Math.floor(Date.now() / 1000)) * 1000,
-  });
+  }));
 }
 
-function ingest(m) {
-  if (driveExistsForMessage(m.id)) return;
-  const parsed = parseDrive(m.body);
-  if (!parsed) return;
-  insertDrive({
-    messageId: m.id,
-    author: m.author,
-    postedAt: m.timestamp,
-    ...parsed,
-  });
-  console.log(`[wa] drive detected: ${parsed.company || '(unknown company)'}`);
+// Serialize all extraction so LLM calls never burst past the provider's rate
+// limit — live messages and backfill share one queue.
+let queue = Promise.resolve();
+function enqueue(fn) {
+  queue = queue.then(fn).catch((e) => console.error('[wa] process error:', e.message));
+  return queue;
+}
+
+// Classify + extract a single message. LLM decides is_drive when enabled;
+// falls back to the rule-based parser if the LLM errors or is disabled.
+// Returns true if a drive was stored.
+async function processMessage(m) {
+  if (isProcessed(m.id) || driveExistsForMessage(m.id)) return false;
+
+  // Cheap gate: only spend an LLM call on messages that look job-related.
+  // Real drive posts hit many keywords; this filters out obvious chatter.
+  let parsed = null;
+  if (looksLikeDrive(m.body)) {
+    if (isLLMEnabled()) {
+      try {
+        parsed = await classifyAndExtract(m.body);
+      } catch (e) {
+        console.error('[llm] falling back to rules:', e.message);
+        parsed = parseDrive(m.body);
+      }
+    } else {
+      parsed = parseDrive(m.body);
+    }
+  }
+
+  if (parsed) {
+    insertDrive({ messageId: m.id, author: m.author, postedAt: m.timestamp, ...parsed });
+    console.log(`[wa] drive: ${parsed.company || '(unknown company)'}`);
+  }
+  markProcessed(m.id);
+  return !!parsed;
 }
 
 function isTargetGroup(chat) {
@@ -143,7 +170,7 @@ async function backfill() {
   try {
     const chosenId = getConfig('target_group_id');
     const chats = await client.getChats();
-    const groups = chats.filter((c) => c.isGroup && (chosenId ? c.id._serialized === chosenId : isTargetGroup(c)));
+    const groups = chats.filter((c) => isGroupChat(c) && (chosenId ? c.id._serialized === chosenId : isTargetGroup(c)));
     for (const chat of groups) {
       const messages = await chat.fetchMessages({ limit: config.backfillLimit });
       for (const msg of messages) {
@@ -158,9 +185,9 @@ async function backfill() {
           timestamp: (msg.timestamp || 0) * 1000,
           body,
         });
-        ingest({ id, body, author: msg.author || msg.from, timestamp: (msg.timestamp || 0) * 1000 });
+        enqueue(() => processMessage({ id, body, author: msg.author || msg.from, timestamp: (msg.timestamp || 0) * 1000 }));
       }
-      console.log(`[wa] backfilled ${messages.length} messages from "${chat.name}"`);
+      console.log(`[wa] backfilled ${messages.length} messages from "${chat.name}" (extraction queued)`);
     }
   } catch (e) {
     console.error('[wa] backfill failed:', e.message);
@@ -234,19 +261,26 @@ export function setTargetGroup(id, name) {
   return getStatus();
 }
 
-/** Re-run the parser across every stored message (e.g. after tuning rules). */
+/**
+ * Re-run extraction across every stored message. Drops auto-generated drives
+ * (keeping any you manually edited), clears the processed flag, and re-queues
+ * everything through the current extractor. Runs in the background because with
+ * the LLM enabled it can take a while; drives stream in as they're detected.
+ */
 export function reprocessAll() {
   const messages = getAllMessages();
-  let created = 0;
   for (const m of messages) {
-    if (driveExistsForMessage(m.id)) continue;
-    const parsed = parseDrive(m.body);
-    if (!parsed) continue;
-    insertDrive({ messageId: m.id, author: m.author, postedAt: m.timestamp, ...parsed });
-    created += 1;
+    deleteDriveByMessage(m.id); // only removes non-edited drives
   }
-  return { scanned: messages.length, created };
+  resetProcessed();
+  for (const m of messages) {
+    enqueue(() => processMessage({ id: m.id, body: m.body, author: m.author, timestamp: m.timestamp }));
+  }
+  console.log(`[wa] reprocess queued for ${messages.length} messages`);
+  return { queued: messages.length, extractor: isLLMEnabled() ? 'llm' : 'rules' };
 }
+
+export { llmInfo };
 
 export async function logout() {
   try {

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-  getStatus, getQr, getGroups, setTargetGroup, logout, reprocessAll, getDebug,
+  getStatus, getQr, getGroups, setTargetGroup, logout, reprocessAll, getDebug, llmInfo,
 } from './whatsapp.js';
 import {
   getDrives, getDrive, updateDrive, counts,
@@ -11,7 +11,7 @@ const router = Router();
 // ---- WhatsApp connection ----------------------------------------------
 
 router.get('/status', (req, res) => {
-  res.json({ ...getStatus(), counts: counts() });
+  res.json({ ...getStatus(), counts: counts(), llm: llmInfo() });
 });
 
 router.get('/qr', (req, res) => {

@@ -120,7 +120,11 @@ export default function App() {
       )}
 
       <footer className="footer">
-        WA-Auto · rule-based parsing · your data stays local
+        WA-Auto ·{' '}
+        {status?.llm?.enabled
+          ? `AI parsing (${status.llm.provider} · ${status.llm.model})`
+          : 'rule-based parsing'}
+        {' '}· your data stays local
       </footer>
     </div>
   );

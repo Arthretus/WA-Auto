@@ -50,6 +50,15 @@ db.exec(`
   );
 `);
 
+// Lightweight migration: track which messages have already been run through
+// the parser/LLM so re-connecting doesn't re-classify (and re-bill) everything.
+{
+  const cols = db.prepare(`PRAGMA table_info(messages)`).all().map((c) => c.name);
+  if (!cols.includes('processed')) {
+    db.exec(`ALTER TABLE messages ADD COLUMN processed INTEGER DEFAULT 0`);
+  }
+}
+
 // ---- messages ----------------------------------------------------------
 
 const upsertMessageStmt = db.prepare(`
@@ -72,6 +81,19 @@ export function upsertMessage(m) {
 
 export function getAllMessages() {
   return db.prepare(`SELECT * FROM messages ORDER BY timestamp ASC`).all();
+}
+
+export function isProcessed(id) {
+  const r = db.prepare(`SELECT processed FROM messages WHERE id = ?`).get(id);
+  return !!(r && r.processed);
+}
+
+export function markProcessed(id) {
+  db.prepare(`UPDATE messages SET processed = 1 WHERE id = ?`).run(id);
+}
+
+export function resetProcessed() {
+  db.prepare(`UPDATE messages SET processed = 0`).run();
 }
 
 // ---- drives ------------------------------------------------------------
